@@ -1,5 +1,7 @@
 // Every setting is optional. A feature without its settings is switched off, and the rest still works.
-export function readConfig(env = process.env) {
+export function readConfig(source = process.env) {
+  // Pasted values often end with a space or a new line.
+  const env = Object.fromEntries(Object.entries(source).map(([k, v]) => [k, v?.trim()]));
   const production = env.NODE_ENV === 'production';
   return {
     production,

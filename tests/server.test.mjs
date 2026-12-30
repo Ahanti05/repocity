@@ -155,3 +155,8 @@ test('GitHub login checks state and code', () => run({ env: on, store: memorySto
   assert.equal((await call(`/api/auth/github/callback?code=good&state=${await begin()}`)).headers.get('location'), '/#/saved');
   assert.equal((await call('/api/me')).body.user.name, 'sam');
 }));
+
+test('settings ignore spaces around pasted values', () => {
+  assert.equal(readConfig({ MONGODB_URI: ' mongodb://x/y\n' }).mongoUri, 'mongodb://x/y');
+  assert.equal(readConfig({}).mongoUri, '');
+});
