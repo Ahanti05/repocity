@@ -1,0 +1,19 @@
+# Render reads this file and sets up the full version: server and website together.
+services:
+  - type: web
+    name: repocity
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - { key: NODE_ENV, value: production }
+      - { key: SESSION_SECRET, generateValue: true }
+      - { key: GITHUB_TOKEN, sync: false }
+      - { key: MONGODB_URI, sync: false }
+      - { key: GITHUB_CLIENT_ID, sync: false }
+      - { key: GITHUB_CLIENT_SECRET, sync: false }
+      - { key: AI_BASE_URL, sync: false }
+      - { key: AI_API_KEY, sync: false }
+      - { key: AI_MODEL, sync: false }

@@ -1,0 +1,53 @@
+@import "tailwindcss";
+
+@font-face { font-family: 'Big Shoulders Display'; font-weight: 800; font-display: swap; src: url(/fonts/big-shoulders-display-latin-800-normal.woff2) format('woff2'); }
+@font-face { font-family: Barlow; font-weight: 400; font-display: swap; src: url(/fonts/barlow-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Barlow; font-weight: 600; font-display: swap; src: url(/fonts/barlow-latin-600-normal.woff2) format('woff2'); }
+
+@theme {
+  --font-sans: Barlow, system-ui, sans-serif;
+  --font-sign: 'Big Shoulders Display', Impact, sans-serif;
+  --color-night: #0b1228;
+  --color-block: #121b36;
+  --color-edge: #2b3a5e;
+  --color-ink: #eaf1fb;
+  --color-soft: #a9bad3;
+  --color-lamp: #ff9a4d;
+  --color-road: #0b6b4f;
+  --color-mint: #4fd8b0;
+}
+
+@layer base {
+  :root { color-scheme: dark; }
+  body { @apply bg-night text-ink font-sans leading-snug; }
+  h1, h2 { @apply font-sign leading-none; font-weight: 800; }
+  button, summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; opacity: .5; }
+  :focus-visible { outline: 2px solid var(--color-lamp); outline-offset: 2px; }
+  ::placeholder { color: var(--color-soft); opacity: 1; }
+  select option { background: var(--color-night); }
+}
+@layer components {
+  .glass { background: rgb(9 15 34 / .92); border: 1px solid rgb(150 180 220 / .22); border-radius: 12px; }
+  .chip { @apply inline-flex items-center justify-center min-h-10 px-3.5 py-1.5 rounded-lg font-semibold whitespace-nowrap; background: rgb(9 15 34 / .84); border: 1px solid rgb(150 180 220 / .25); }
+  .chip:hover { border-color: var(--color-soft); }
+  .chip[aria-pressed=true] { border-color: var(--color-lamp); color: #ffc193; }
+  .main { @apply inline-flex items-center justify-center min-h-10 px-4 rounded-lg font-semibold whitespace-nowrap bg-lamp; color: #1d0d02; }
+  .main:hover { background: #ffb377; }
+  .row { @apply flex w-full items-center justify-between gap-3 rounded-md px-2 py-1.5 text-left; }
+  button.row:hover, a.row:hover { background: rgb(150 180 220 / .13); }
+  .link { @apply underline underline-offset-4 decoration-lamp; }
+  .field { @apply w-full min-h-10 rounded-lg px-3 py-2; background: rgb(0 0 0 / .32); border: 1px solid rgb(150 180 220 / .25); }
+  .scroll { overflow: auto; scrollbar-width: thin; }
+}
+
+/* Folder names look like highway signs. */
+.sign { position: absolute; left: 0; top: 0; padding: 1px 9px 3px; border: 1.5px solid #e9f5ef; border-radius: 5px; outline: 2px solid var(--color-road); background: var(--color-road); font-weight: 600; font-size: 14px; white-space: nowrap; will-change: transform; }
+/* Slow city light behind the reading pages. */
+.dusk { position: fixed; inset: 0; z-index: -1; overflow: hidden; background: linear-gradient(#050a18, #0b1228 55%, #1c1a2c); }
+.dusk svg { position: absolute; bottom: 0; left: 0; width: 200%; height: 46vh; opacity: .55; animation: drift 120s linear infinite; }
+.dusk svg + svg { height: 30vh; animation-duration: 70s; }
+.blink { animation: blink 7s steps(1) infinite; }
+@keyframes drift { to { transform: translateX(-50%); } }
+@keyframes blink { 50% { opacity: .15; } }
+.calm .dusk svg, .calm .blink { animation: none; }
