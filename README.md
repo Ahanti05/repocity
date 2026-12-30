@@ -2,6 +2,10 @@
 
 See any public GitHub repo as a 3D city at night. Each file is a building, each folder is a district, and the project's history plays like a film.
 
+**[Open RepoCity](https://repocity-m0bj.onrender.com)** (full version with accounts; the first visit can take about a minute while the free server wakes up)
+
+**[Quick demo](https://ahanti05.github.io/repocity/)** (loads at once, no login)
+
 I built it because opening a big, unfamiliar repo is confusing. A map is easier to start with than a list of folders.
 
 ## What it does
