@@ -260,3 +260,24 @@ export function tourPath(boxes, steps = 160) {
   const high = roof.map((_, i) => around(roof, i, 6, (n) => Math.max(...n)));
   return points.map((p, i) => ({ ...p, y: 7 + around(high, i, 6, (n) => n.reduce((s, v) => s + v, 0) / n.length) }));
 }
+
+/** Keeps a flying drone out of buildings. It slides along a wall instead of stopping dead. */
+export function slideMove(from, to, boxes, room = 0.9) {
+  const free = (p) => p.y >= 1.2 && !boxes.some((b) => b.h > 0.05
+    && Math.abs(p.x - b.x) < b.w / 2 + room && Math.abs(p.z - b.z) < b.d / 2 + room && p.y < b.y + b.h + room);
+  const y = Math.max(1.2, to.y);
+  const tries = [{ x: to.x, y, z: to.z }, { x: to.x, y, z: from.z }, { x: from.x, y, z: to.z }, { x: from.x, y, z: from.z }];
+  return tries.find(free) ?? { ...from };
+}
+
+/** The building closest to a point, or -1 when none is within reach. */
+export function nearestBox(p, boxes, reach = 9) {
+  let best = -1;
+  let bestD = reach;
+  boxes.forEach((b, i) => {
+    if (b.h < 0.05) return;
+    const d = Math.hypot(Math.max(0, Math.abs(p.x - b.x) - b.w / 2), Math.max(0, Math.abs(p.z - b.z) - b.d / 2), Math.max(0, p.y - b.y - b.h));
+    if (d < bestD) { bestD = d; best = i; }
+  });
+  return best;
+}

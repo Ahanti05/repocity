@@ -10,12 +10,15 @@ I built it because opening a big, unfamiliar repo is confusing. A map is easier 
 
 ## What it does
 
-- **City:** bigger files are taller, and files that change often glow orange. Replay the history, fly through, or click a building to read the file.
+- **City:** bigger files are taller, and files that change often glow orange. Replay the history, or click a building to read the file.
+- **Drone:** fly between the buildings with the keyboard or a thumb pad. The nearest file is named as you pass.
+- **Sky:** clear night, rain, snow or sunrise. You can also save a photo of the city.
 - **Dashboard:** languages, files over time, top people, largest folders and busiest files.
 - **Links:** shows which file uses which, for JavaScript, TypeScript, Python, Java and C or C++.
 - **Health:** suggestions such as very large files or missing tests, each with the files behind it.
 - **Ask:** finds the files and lines that match a question. With an AI key it also writes an answer from those lines and cites them.
 - **Compare:** two repos side by side.
+- **Quick search:** press Ctrl + K to jump to a file, a page or any repo.
 - **Saved repos and history:** in the browser, or on your account after you log in.
 - **Accounts:** sign up, log in and log out with email or GitHub, change your password, or delete your account and data.
 
@@ -35,6 +38,8 @@ Some choices worth explaining:
 
 - **History without thousands of requests.** Reading every commit would use up GitHub's limit. RepoCity reads 10 to 13 evenly spaced moments and compares file hashes between them, so a repo costs at most about 25 requests.
 - **One draw call for all buildings.** Up to 1,200 buildings are one instanced mesh, and shaders draw the windows, glow and traffic. Slow devices get fewer pixels first, then lose the glow effect.
+- **The start page is one scene.** Scrolling moves the camera between five views and runs through the project's history, using the same city code as the app.
+- **The drone cannot fly through walls.** Each step is checked against the buildings, and the drone slides along a wall instead of stopping.
 - **Plots never move.** The map is worked out once from every file that ever existed in those moments, so buildings stay in place during replay.
 - **Passwords are never stored.** The database keeps a salted scrypt hash. Login tries are limited, and changing the password logs out other devices. For GitHub login, the token is used once to read the public profile and is not kept.
 

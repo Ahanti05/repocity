@@ -28,9 +28,14 @@ export function abilities() {
   return health;
 }
 
-export async function openRepo(repo, onProgress = () => {}) {
+let current = null;
+/** The repo that was opened last, for the quick search. */
+export const currentRepo = () => current;
+
+/** quiet: used by the start page, which shows an example without "opening" it. */
+export async function openRepo(repo, onProgress = () => {}, { quiet = false } = {}) {
   const key = repo.toLowerCase();
-  if (opened.has(key)) return opened.get(key);
+  if (opened.has(key)) { if (!quiet) note(opened.get(key)); return opened.get(key); }
   const example = EXAMPLES.find((e) => e.toLowerCase() === key);
   let city;
   if (example) {
@@ -44,11 +49,16 @@ export async function openRepo(repo, onProgress = () => {}) {
     city = readCache(store, repo);
     if (!city) { city = await analyzeRepo(repo, { onProgress }); writeCache(store, city); }
   }
-  if (example) me().then((user) => user && call('/users/history', { method: 'POST', body: brief(city) })).catch(() => {}); // Missing history is not worth an error.
   opened.set(key, city);
   opened.set(city.repo.toLowerCase(), city);
-  remember(city);
+  if (!quiet) note(city);
   return city;
+}
+
+function note(city) {
+  current = city;
+  if (EXAMPLES.includes(city.repo)) me().then((user) => user && call('/users/history', { method: 'POST', body: brief(city) })).catch(() => {}); // Missing history is not worth an error.
+  remember(city);
 }
 
 export async function openFile(city, path) {
@@ -70,6 +80,7 @@ function readSources(city, onProgress) {
 }
 
 export async function openLinks(city, onProgress) {
+  if (city.links) return city.links; // The example repos carry their links with them.
   const list = await readSources(city, onProgress);
   return { read: list.length, links: findLinks(list, filesAt(city).map((f) => f.path)) };
 }

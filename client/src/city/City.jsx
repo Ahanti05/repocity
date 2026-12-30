@@ -4,9 +4,10 @@ import { OrbitControls, PerformanceMonitor } from '@react-three/drei';
 import { Bloom, EffectComposer, ToneMapping } from '@react-three/postprocessing';
 import { ToneMappingMode } from 'postprocessing';
 import * as T from 'three';
-import { layoutCity, stateAt, heightFor, maxChanges, kindOf, pickBox, tourPath } from '../../../shared/core.js';
+import { layoutCity, stateAt, heightFor, maxChanges, kindOf, pickBox, tourPath, slideMove, nearestBox } from '../../../shared/core.js';
 import { extOf } from '../../../shared/insights.js';
 import * as S from './shaders.js';
+import { Drone, Photo, Weather } from './extras.jsx';
 
 const GLOW = { blending: T.AdditiveBlending, transparent: true, depthWrite: false };
 const boxShape = new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0);
@@ -86,7 +87,9 @@ function linkGeometry(links, city, model) {
 }
 
 function useMaterials() {
-  const uniforms = useMemo(() => ({ uTime: { value: 20 }, uPick: { value: -1 }, uSize: { value: 800 } }), []);
+  const uniforms = useMemo(() => ({ uTime: { value: 20 }, uPick: { value: -1 }, uSize: { value: 800 }, uHover: { value: -1 },
+    uFog: { value: new T.Color(S.FOG) }, uMist: { value: 0 }, uDawn: { value: 0 }, uFlash: { value: 0 },
+  }), []);
   const materials = useMemo(() => {
     const make = (vertexShader, fragmentShader, extra) => new T.ShaderMaterial({ vertexShader, fragmentShader, uniforms, ...extra });
     return {
@@ -110,12 +113,13 @@ function Lamps({ material, time }) {
   );
 }
 
-function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick, onTour, api }) {
+function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick, onHover, onTour, onDrone, onNear, api, director, weather = 'clear' }) {
   const { camera, gl, size, viewport } = useThree();
   const model = useMemo(() => buildModel(city), [city]);
   const { uniforms, materials } = useMaterials();
   const controls = useRef();
-  const move = useRef({ keys: new Set(), tour: null, flight: null }).current;
+  const move = useRef({ keys: new Set(), stick: { x: 0, y: 0 }, tour: null, flight: null, drone: null, near: -1, boxes: [] }).current;
+  const droneRef = useRef();
   const seen = useRef({ model: null, moment: -1 });
   const live = model.buildings.attributes.aLive;
   const [spin, setSpin] = useState(true);
@@ -180,6 +184,7 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
         flyTo(new T.Vector3(p.x + away.x, p.y + h + 20, p.z + away.z), new T.Vector3(p.x, p.y + h * 0.6, p.z), still);
       },
       startTour() {
+        actions.stopDrone();
         const boxes = model.plots.map((p, i) => ({ ...p, h: model.goal[i * 2] }));
         const curve = new T.CatmullRomCurve3(tourPath(boxes).map((p) => new T.Vector3(p.x, p.y, p.z)), true);
         move.flight = null;
@@ -188,7 +193,32 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
         setSpin(false);
         onTour?.(true);
       },
+      startDrone() {
+        actions.stopTour();
+        move.flight = null;
+        move.boxes = model.plots.map((p, i) => ({ ...p, h: model.goal[i * 2] }));
+        const ahead = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
+        const at = slideMove({ x: 0, y: 60, z: 112 }, { x: 0, y: 16, z: 112 }, move.boxes);
+        move.drone = { ...at, yaw: idle ? Math.atan2(-ahead.x, -ahead.z) : 0, speed: 0, turn: 0, lift: 0 };
+        move.near = -1;
+        controls.current.enabled = false;
+        setSpin(false);
+        onDrone?.(true);
+      },
+      stopDrone() {
+        if (!move.drone) return;
+        const d = move.drone;
+        move.drone = null;
+        move.stick.x = 0; move.stick.y = 0;
+        controls.current.enabled = true;
+        controls.current.target.set(d.x, d.y, d.z);
+        uniforms.uHover.value = -1;
+        onNear?.(-1);
+        onDrone?.(false);
+      },
+      stick: move.stick,
       stopTour() {
+        actions.stopDrone();
         if (!move.tour) return;
         move.tour = null;
         controls.current.enabled = true;
@@ -198,7 +228,7 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
       },
       takeControl() { setSpin(false); move.flight = null; actions.stopTour(); },
     };
-  }, [model, camera, still, move, onTour]);
+  }, [model, camera, still, move, onTour, onDrone, onNear, idle, uniforms]);
   useImperativeHandle(api, () => actions, [actions]);
   useEffect(() => { actions.home(true); }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -206,26 +236,64 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
     if (idle) return undefined;
     const el = gl.domElement;
     let down = null;
-    const press = (e) => { down = [e.clientX, e.clientY]; actions.takeControl(); };
+    let waiting = 0;
+    const at = (e) => {
+      const r = el.getBoundingClientRect();
+      const v = new T.Vector3(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
+      return pickBox(camera.position.toArray(), v.toArray(), model.plots.map((p, i) => ({ ...p, h: live.array[i * 3] })));
+    };
+    const hover = (e) => {
+      if (e.pointerType !== 'mouse' || waiting) return;
+      waiting = requestAnimationFrame(() => {
+        waiting = 0;
+        if (move.drone) return;
+        const i = e.buttons || move.tour ? -1 : at(e);
+        uniforms.uHover.value = i;
+        el.style.cursor = i >= 0 ? 'pointer' : 'grab';
+        const r = el.getBoundingClientRect();
+        onHover?.(i, e.clientX - r.left, e.clientY - r.top);
+      });
+    };
+    const leave = () => { if (!move.drone) uniforms.uHover.value = -1; onHover?.(-1); };
+    const press = (e) => { down = [e.clientX, e.clientY]; if (!move.drone) actions.takeControl(); };
     const release = (e) => {
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 6) {
-        const r = el.getBoundingClientRect();
-        const v = new T.Vector3(((e.clientX - r.left) / r.width) * 2 - 1, 1 - ((e.clientY - r.top) / r.height) * 2, 0.5).unproject(camera).sub(camera.position).normalize();
-        onPick?.(pickBox(camera.position.toArray(), v.toArray(), model.plots.map((p, i) => ({ ...p, h: live.array[i * 3] }))));
+        onPick?.(at(e));
       }
       down = null;
     };
     el.addEventListener('pointerdown', press);
     el.addEventListener('pointerup', release);
-    el.addEventListener('wheel', actions.takeControl, { passive: true });
-    return () => { el.removeEventListener('pointerdown', press); el.removeEventListener('pointerup', release); el.removeEventListener('wheel', actions.takeControl); };
-  }, [gl, camera, model, live, actions, onPick, idle]);
+    const wheel = () => { if (!move.drone) actions.takeControl(); };
+    el.addEventListener('wheel', wheel, { passive: true });
+    el.addEventListener('pointermove', hover);
+    el.addEventListener('pointerleave', leave);
+    return () => { el.removeEventListener('pointerdown', press); el.removeEventListener('pointerup', release); el.removeEventListener('wheel', wheel); el.removeEventListener('pointermove', hover); el.removeEventListener('pointerleave', leave); cancelAnimationFrame(waiting); };
+  }, [gl, camera, model, live, actions, onPick, onHover, idle, move, uniforms]);
+
+  // The start page moves the camera between these views while you scroll.
+  const views = useMemo(() => {
+    if (!director) return null;
+    const last = stateAt(city, city.snapshots.length - 1);
+    const boxes = model.plots.map((p, i) => ({ ...p, h: heightFor(last[i].exists ? last[i].size : -1) }));
+    const heat = last.map((s, i) => (s.exists && kindOf(city.files[i].path) === 'code' ? s.changes : -1));
+    const hot = heat.indexOf(Math.max(...heat));
+    const h = boxes[hot];
+    const away = new T.Vector3(h.x, 0, h.z).normalize().multiplyScalar(42).applyAxisAngle(new T.Vector3(0, 1, 0), 0.6);
+    const low = tourPath(boxes).filter((p) => Math.hypot(p.x, p.z) > 100).reduce((b, p) => (p.y < b.y ? p : b));
+    const v = (x, y, z) => new T.Vector3(x, y, z);
+    return [
+      [v(132, 72, 158), v(0, 10, 0)], [v(-150, 44, 128), v(0, 12, 0)], [v(h.x + away.x, h.h + 14, h.z + away.z), v(h.x, h.h * 0.6, h.z)],
+      [v(30, 168, 96), v(0, 0, 0)], [v(low.x * 1.12, low.y + 5, low.z * 1.12), v(0, 13, 0)],
+    ];
+  }, [director, model, city]);
 
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05);
     if (!still) uniforms.uTime.value += dt;
 
-    if (move.keys.size) {
+    if (move.drone) flyDrone(dt);
+    else if (move.keys.size) {
       actions.takeControl();
       const k = (a, b) => Number(move.keys.has(a)) - Number(move.keys.has(b));
       const ahead = camera.getWorldDirection(new T.Vector3()).setY(0).normalize();
@@ -254,7 +322,31 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
     if (moving) live.needsUpdate = true;
 
     const c = controls.current;
-    if (move.tour) {
+    if (views) {
+      const s = still ? 0 : T.MathUtils.clamp(director.current.progress, 0, views.length - 1);
+      const i = Math.min(views.length - 2, Math.floor(s));
+      const f = T.MathUtils.smootherstep(s - i, 0.12, 0.88);
+      const far = camera.aspect < 0.8 ? 1.35 : 1;
+      const p = views[i][0].clone().lerp(views[i + 1][0], f).multiplyScalar(far);
+      const t = views[i][1].clone().lerp(views[i + 1][1], f);
+      if (!still) {
+        // A slow drift, plus a small lean towards the pointer.
+        const side = new T.Vector3(-(p.z - t.z), 0, p.x - t.x).normalize();
+        p.addScaledVector(side, Math.sin(uniforms.uTime.value * 0.13) * 7 + director.current.x * -9);
+        p.y += director.current.y * 6;
+      }
+      const e = still ? 1 : 1 - Math.exp(-dt * 3.2);
+      camera.position.lerp(p, e);
+      c.target.lerp(t, e);
+      camera.lookAt(c.target);
+    } else if (move.drone) {
+      const d = move.drone;
+      const back = new T.Vector3(Math.sin(d.yaw), 0, Math.cos(d.yaw));
+      const e = 1 - Math.exp(-dt * 5);
+      camera.position.lerp(new T.Vector3(d.x, d.y + 3.6, d.z).addScaledVector(back, 11), e);
+      c.target.lerp(new T.Vector3(d.x, d.y + 1, d.z).addScaledVector(back, -8), Math.min(1, e * 1.6));
+      camera.lookAt(c.target);
+    } else if (move.tour) {
       const t = move.tour;
       t.t = (t.t + dt / 75) % 1;
       t.ease = Math.min(1, t.ease + dt / 2.5);
@@ -273,6 +365,28 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
     }
     placeSigns();
   });
+
+  function flyDrone(dt) {
+    const d = move.drone;
+    const k = (a, b) => Number(move.keys.has(a)) - Number(move.keys.has(b));
+    const push = T.MathUtils.clamp(k('forward', 'back') + move.stick.y, -1, 1);
+    const turn = T.MathUtils.clamp(k('left', 'right') - move.stick.x, -1, 1);
+    const ease = 1 - Math.exp(-dt * 3);
+    d.speed += (push * (move.keys.has('boost') ? 52 : 27) - d.speed) * ease;
+    d.turn += (turn - d.turn) * ease * 1.6;
+    d.lift += (k('up', 'down') * 16 - d.lift) * ease;
+    d.yaw += d.turn * dt * 1.7;
+    const next = { x: d.x - Math.sin(d.yaw) * d.speed * dt, y: Math.min(120, d.y + d.lift * dt), z: d.z - Math.cos(d.yaw) * d.speed * dt };
+    if (Math.hypot(next.x, next.z) > 240) { next.x = d.x; next.z = d.z; }
+    Object.assign(d, slideMove(d, next, move.boxes));
+    const g = droneRef.current;
+    if (g) {
+      g.position.set(d.x, d.y + (still ? 0 : Math.sin(uniforms.uTime.value * 2.4) * 0.12), d.z);
+      g.rotation.set(-d.speed * 0.011, d.yaw, d.turn * 0.38, 'YXZ');
+    }
+    const near = nearestBox(d, move.boxes);
+    if (near !== move.near) { move.near = near; uniforms.uHover.value = near; onNear?.(near); }
+  }
 
   function placeSigns() {
     const taken = [];
@@ -302,13 +416,15 @@ function Scene({ city, moment, picked, filter, links, still, idle, signs, onPick
       <points geometry={model.cars} material={materials.car} frustumCulled={false} />
       {linkShape && <lineSegments geometry={linkShape} material={materials.link} frustumCulled={false} />}
       <Lamps material={materials.lamp} time={uniforms.uTime} />
+      <Drone ref={droneRef} active={() => Boolean(move.drone)} beam={materials.lamp} />
+      <Weather kind={weather} still={still} uniforms={uniforms} />
       <OrbitControls ref={controls} makeDefault enabled={!idle} enableDamping={!still} dampingFactor={0.06} maxPolarAngle={1.5} minDistance={8} maxDistance={430}
-        autoRotate={spin && !still} autoRotateSpeed={0.45} zoomSpeed={0.8} />
+        autoRotate={spin && !still && !director} autoRotateSpeed={0.45} zoomSpeed={0.8} />
     </>
   );
 }
 
-export default function City({ city, idle = false, label, ...rest }) {
+export default function City({ city, idle = false, label, photo, onPhoto, ...rest }) {
   const signs = useRef();
   const small = innerWidth < 860;
   const best = Math.min(devicePixelRatio || 1, small ? 1.5 : 1.75);
@@ -330,6 +446,7 @@ export default function City({ city, idle = false, label, ...rest }) {
             <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
           </EffectComposer>
         )}
+        {photo && <Photo plain={!glow} title={city.repo} onDone={onPhoto} />}
       </Canvas>
       {!idle && <div ref={signs} className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">{names.map((d) => <span key={d.path} className="sign" data-i={d.i}>{d.name}</span>)}</div>}
     </div>

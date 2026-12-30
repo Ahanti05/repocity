@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  parseRepo, pickEvenly, kindOf, buildTimeline, fileAt, heightFor, squarify, layoutCity, pickBox, maxChanges, tourPath,
+  parseRepo, pickEvenly, kindOf, buildTimeline, fileAt, heightFor, squarify, layoutCity, pickBox, maxChanges, tourPath, slideMove, nearestBox,
 } from '../shared/core.js';
 import { fetchCity, lastPage, readCache, writeCache } from '../shared/github.js';
 
@@ -99,6 +99,20 @@ test('the flying tour never enters a building', () => {
     assert.ok(p.y >= 7);
     for (const b of boxes) assert.ok(Math.abs(b.x - p.x) > b.w / 2 || Math.abs(b.z - p.z) > b.d / 2 || p.y > b.h + 5);
   }
+});
+
+test('the drone slides along walls and never enters a building', () => {
+  const boxes = [{ x: 0, y: 0, z: 0, w: 10, d: 10, h: 20 }];
+  assert.deepEqual(slideMove({ x: 0, y: 5, z: 7 }, { x: 1, y: 5, z: 4 }, boxes), { x: 1, y: 5, z: 7 });
+  assert.equal(slideMove({ x: 0, y: 30, z: 0 }, { x: 0, y: 10, z: 0 }, boxes).y, 30);
+  assert.equal(slideMove({ x: 50, y: 3, z: 0 }, { x: 50, y: -9, z: 0 }, boxes).y, 1.2);
+  let p = { x: 30, y: 6, z: 30 };
+  for (let i = 0; i < 400; i++) {
+    p = slideMove(p, { x: p.x + Math.sin(i) * 3 - p.x * 0.05, y: 6, z: p.z + Math.cos(i * 1.3) * 3 - p.z * 0.05 }, boxes);
+    assert.ok(Math.abs(p.x) >= 5 || Math.abs(p.z) >= 5);
+  }
+  assert.equal(nearestBox({ x: 8, y: 5, z: 0 }, boxes), 0);
+  assert.equal(nearestBox({ x: 40, y: 5, z: 0 }, boxes), -1);
 });
 
 // A small pretend GitHub, so the tests never use the real request limit.

@@ -3,7 +3,7 @@ import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-ro
 import { useApp } from '../App.jsx';
 import { openRepo, saveRepo, savedRepos, unsaveRepo } from '../api.js';
 import { statsOf } from '../../../shared/insights.js';
-import { Page, Problem, Progress, RepoForm, useJob } from '../parts/ui.jsx';
+import { Building, Page, Problem, RepoForm, useJob } from '../parts/ui.jsx';
 import CityTab from './CityTab.jsx';
 import Dashboard from './Dashboard.jsx';
 import { Connections, Health, Ask } from './Insights.jsx';
@@ -40,13 +40,13 @@ export default function Repo() {
       </Page>
     );
   }
-  if (!city) return <Page title={repo}><Progress part={part} text={text ?? 'Opening the repo'} /></Page>;
+  if (!city) return <Page title={repo}><Building part={part} text={text ?? 'Opening the repo'} /></Page>;
 
   const showFile = (path) => go(`/r/${repo}?file=${encodeURIComponent(path)}`);
   const base = `/r/${repo}`;
   const bar = (
     <nav aria-label="Views of this repo" className="scroll flex gap-1.5" style={{ scrollbarWidth: 'none' }}>
-      {TABS.map(([id, label]) => <NavLink key={id} end to={id ? `${base}/${id}` : base} className={({ isActive }) => `chip ${isActive ? '!border-lamp !text-[#ffc193]' : ''}`}>{label}</NavLink>)}
+      {TABS.map(([id, label]) => <NavLink key={id} end to={id ? `${base}/${id}` : base} className={({ isActive }) => `chip tab ${isActive ? '!border-lamp !text-[#ffc193]' : ''}`}>{label}</NavLink>)}
     </nav>
   );
   if (!tab) return <CityTab key={city.repo} city={city} stats={stats} bar={bar} save={<SaveButton city={city} />} file={params.get('file')} />;
@@ -58,7 +58,7 @@ export default function Repo() {
         <SaveButton city={city} />
       </div>
       <div className="mb-7">{bar}</div>
-      {View ? <View city={city} stats={stats} showFile={showFile} /> : <p>There is no view with this name.</p>}
+      <div key={tab} className="enter">{View ? <View city={city} stats={stats} showFile={showFile} /> : <p>There is no view with this name.</p>}</div>
     </Page>
   );
 }

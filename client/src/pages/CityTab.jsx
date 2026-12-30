@@ -4,12 +4,15 @@ import { extOf, filesAt, listFolder } from '../../../shared/insights.js';
 import { useApp } from '../App.jsx';
 import { openFile, openLinks } from '../api.js';
 import City from '../city/City.jsx';
+import Joystick from '../city/Joystick.jsx';
+import { Icon } from '../parts/icons.jsx';
 import { canDraw3D } from '../city/support.js';
 import { KIND_COLORS } from '../city/shaders.js';
 import { baseName, day, githubFile, num, useJob } from '../parts/ui.jsx';
 
 const KINDS = { code: 'Code', page: 'Pages, styles', docs: 'Writing', data: 'Data, settings', test: 'Tests', media: 'Images, fonts', other: 'Other' };
-const MOVES = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyE: 'up', KeyQ: 'down' };
+const MOVES = { KeyW: 'forward', ArrowUp: 'forward', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right', KeyE: 'up', KeyQ: 'down', ShiftLeft: 'boost', ShiftRight: 'boost' };
+const SKY = { clear: 'Clear night', rain: 'Rain', snow: 'Snow', sunrise: 'Sunrise' };
 const FEW = 60;
 
 function Explorer({ files, folder, setFolder, query, setQuery, filter, setFilter, stats, onFile }) {
@@ -43,6 +46,11 @@ function Explorer({ files, folder, setFolder, query, setQuery, filter, setFilter
       {!all && list.length > FEW && <button className="link px-2 py-2" onClick={() => setAll(true)}>Show all {num(list.length)} files</button>}
     </>
   );
+}
+
+/** One round button in the menu on the left. Its name shows beside it on hover or focus. */
+function Tool({ icon, label, on, ...rest }) {
+  return <button type="button" className="tool" aria-label={label} aria-pressed={on} {...rest}><Icon name={icon} /><span aria-hidden="true">{label}</span></button>;
 }
 
 function FileCard({ city, index, moment, onClose }) {
@@ -86,8 +94,16 @@ export default function CityTab({ city, stats, bar, save, file }) {
   const [filter, setFilter] = useState('');
   const [touring, setTouring] = useState(false);
   const [panel, setPanel] = useState(false);
+  const [drone, setDrone] = useState(false);
+  const [near, setNear] = useState(-1);
+  const [sky, setSky] = useState('clear');
+  const [photo, setPhoto] = useState(false);
+  const tip = useRef();
   const [links, setLinks] = useState({ on: false });
   const api = useRef(null);
+  const momentNow = useRef(moment);
+  momentNow.current = moment;
+  const nearNow = useRef(-1);
   const drawable = canDraw3D();
   const files = useMemo(() => filesAt(city, playing ? end : moment), [city, moment, playing, end]);
   const snap = city.snapshots[moment];
@@ -102,6 +118,27 @@ export default function CityTab({ city, stats, bar, save, file }) {
   useEffect(() => { if (still) { setPlaying(false); api.current?.stopTour(); } }, [still]);
 
   const pick = useCallback((index) => { setPicked(index); if (index >= 0) setPanel(true); }, []);
+  // Written straight to the page, because it follows the pointer on every frame.
+  const hover = useCallback((index, x, y) => {
+    const t = tip.current;
+    if (!t) return;
+    t.style.opacity = index >= 0 ? 1 : 0;
+    if (index < 0) return;
+    const f = city.files[index];
+    const s = fileAt(f, momentNow.current);
+    t.firstChild.textContent = baseName(f.path);
+    t.lastChild.textContent = `${s.exists ? formatSize(s.size) : 'removed'}, ${s.changes} changes`;
+    t.style.transform = `translate(${Math.min(x + 16, innerWidth - 240)}px, ${y + 18}px)`;
+  }, [city]);
+  const droneNear = useCallback((index) => { nearNow.current = index; setNear(index); }, []);
+  const droneOn = useCallback((on) => { setDrone(on); if (on) { setPicked(-1); setPanel(false); setPlaying(false); document.activeElement?.blur(); } }, []);
+  const savePhoto = useCallback((blob) => {
+    setPhoto(false);
+    if (!blob) return;
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${city.repo.replace('/', '-')}-city.png` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, [city]);
   const visit = (index) => { pick(index); api.current?.visit(index); };
   useEffect(() => {
     const index = file ? city.files.findIndex((f) => f.path === file) : -1;
@@ -115,6 +152,7 @@ export default function CityTab({ city, stats, bar, save, file }) {
     const free = () => document.activeElement === document.body || document.activeElement.hasAttribute('data-city');
     const down = (e) => {
       if (e.key === 'Escape') { setPicked(-1); setPanel(false); api.current?.stopTour(); return; }
+      if (e.key === 'Enter' && nearNow.current >= 0 && free()) { const i = nearNow.current; api.current?.stopDrone(); pick(i); return; }
       if (!free() || !MOVES[e.code] || e.ctrlKey || e.metaKey || e.altKey) return;
       e.preventDefault();
       api.current?.keys.add(MOVES[e.code]);
@@ -123,7 +161,7 @@ export default function CityTab({ city, stats, bar, save, file }) {
     const clear = () => api.current?.keys.clear();
     addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', clear);
     return () => { removeEventListener('keydown', down); removeEventListener('keyup', up); removeEventListener('blur', clear); };
-  }, []);
+  }, [pick]);
 
   const toggleLinks = async () => {
     if (links.on) { setLinks({ ...links, on: false }); return; }
@@ -136,7 +174,7 @@ export default function CityTab({ city, stats, bar, save, file }) {
   return (
     <main className="fixed inset-0 top-14 overflow-hidden">
       {drawable
-        ? <City city={city} moment={moment} picked={picked} filter={filter} links={visibleLinks} still={still} onPick={pick} onTour={setTouring} api={api}
+        ? <City city={city} moment={moment} picked={picked} filter={filter} links={visibleLinks} still={still} onPick={pick} onTour={setTouring} onDrone={droneOn} onNear={droneNear} onHover={hover} weather={sky} photo={photo} onPhoto={savePhoto} api={api}
             label="3D city. Use W A S D or the arrow keys to fly, Q and E to go down and up. The Files panel lists the same buildings as text." />
         : <p className="absolute inset-x-4 top-1/3 text-center text-xl">This browser cannot draw 3D because WebGL is off. The file list and the other views still work.</p>}
 
@@ -147,7 +185,28 @@ export default function CityTab({ city, stats, bar, save, file }) {
         <div className="pointer-events-auto mt-2 flex w-fit items-center gap-1.5">{save}<button className="chip lg:hidden" aria-expanded={panel} aria-controls="files" onClick={() => setPanel(!panel)}>Files</button></div>
       </div>
 
-      <aside id="files" aria-label="Files in this city" className={`glass scroll absolute right-4 top-3 z-10 w-80 max-w-[calc(100%-2rem)] p-4 max-lg:bottom-44 max-lg:bg-night lg:right-6 lg:block lg:max-h-[calc(100%-11.5rem)] ${panel ? '' : 'hidden'}`}>
+      <div ref={tip} className="tip glass" aria-hidden="true"><b /><span /></div>
+
+      <div role="toolbar" aria-label="City tools" aria-orientation="vertical" className={`tools ${drone ? 'tools-drone' : ''}`}>
+        <Tool icon="drone" label={drone ? 'Land the drone' : 'Fly a drone'} on={drone} disabled={!drawable} onClick={() => (drone ? api.current.stopDrone() : api.current.startDrone())} />
+        <Tool icon="fly" label={touring ? 'Stop the tour' : 'Take a tour'} on={touring} disabled={!drawable} onClick={() => (touring ? api.current.stopTour() : api.current.startTour())} />
+        <Tool icon="links" label={links.busy ? 'Reading files' : 'Links between files'} on={links.on} disabled={!drawable || links.busy} onClick={toggleLinks} />
+        <Tool icon={sky} label={`Sky: ${SKY[sky]}`} disabled={!drawable} onClick={() => { const all = Object.keys(SKY); setSky(all[(all.indexOf(sky) + 1) % all.length]); }} />
+        <Tool icon="photo" label="Save a photo" disabled={!drawable || photo} onClick={() => setPhoto(true)} />
+        <Tool icon="home" label="Whole city" disabled={!drawable} onClick={() => { setPicked(-1); api.current.home(); }} />
+        <Tool icon={still ? 'move' : 'still'} label={still ? 'Allow motion' : 'Stop motion'} on={still} onClick={() => setStill(!still)} />
+      </div>
+
+      {drone && (
+        <div className="hud" role="status">
+          {near >= 0
+            ? <><b>{baseName(city.files[near].path)}</b><span>{formatSize(fileAt(city.files[near], moment).size)}</span><button className="main" onClick={() => { api.current.stopDrone(); pick(near); }}>Open file</button></>
+            : <span><span className="keys-only">W A S D to fly, E and Q for height, Shift for speed</span><span className="touch-only">Use the pad to fly close to a building</span></span>}
+        </div>
+      )}
+      {drone && <Joystick api={api} />}
+
+      <aside id="files" aria-label="Files in this city" className={`glass scroll absolute right-4 top-3 z-20 w-80 max-w-[calc(100%-2rem)] p-4 max-lg:bottom-32 max-lg:bg-night lg:right-6 lg:block lg:max-h-[calc(100%-9rem)] ${panel ? '' : 'hidden'} ${drone ? 'lg:!hidden' : ''}`}>
         <button className="chip mb-3 w-full lg:hidden" onClick={() => setPanel(false)}>Back to the city</button>
         {picked >= 0
           ? <FileCard city={city} index={picked} moment={moment} onClose={() => setPicked(-1)} />
@@ -160,14 +219,8 @@ export default function CityTab({ city, stats, bar, save, file }) {
         )}
       </aside>
 
-      <section aria-label="History" className="glass absolute inset-x-4 bottom-3 grid gap-x-6 gap-y-1.5 px-4 py-3 sm:inset-x-6 lg:grid-cols-[auto_1fr]">
-        <div className="scroll order-last flex gap-1.5 self-center lg:order-first lg:row-span-2" style={{ scrollbarWidth: 'none' }}>
-          <button className="chip" disabled={!end} onClick={() => { if (!playing && moment >= end) setMoment(0); setPlaying(!playing); }}>{playing ? 'Pause' : 'Replay'}</button>
-          <button className="chip" disabled={!drawable} aria-pressed={touring} onClick={() => (touring ? api.current.stopTour() : api.current.startTour())}>{touring ? 'Stop flying' : 'Fly through'}</button>
-          <button className="chip" disabled={!drawable || links.busy} aria-pressed={links.on} onClick={toggleLinks}>{links.busy ? 'Reading files' : 'Links'}</button>
-          <button className="chip" disabled={!drawable} onClick={() => { setPicked(-1); api.current.home(); }}>Whole city</button>
-          <button className="chip" aria-pressed={still} onClick={() => setStill(!still)}>{still ? 'Allow motion' : 'Stop motion'}</button>
-        </div>
+      <section aria-label="History" className="glass absolute inset-x-4 bottom-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 px-4 py-3 sm:inset-x-6">
+        <button className="play" disabled={!end || drone} aria-label={playing ? 'Pause' : 'Replay history'} onClick={() => { if (!playing && moment >= end) setMoment(0); setPlaying(!playing); }}><Icon name={playing ? 'still' : 'move'} /></button>
         <div className="min-w-0">
           <div className="flex h-7 items-end" aria-hidden="true">
             {stats.changesPerStep.map((s, i) => <i key={i} className="mx-px min-h-px flex-1 rounded-t-[1px]" style={{ height: `${Math.sqrt(s.changes / tops) * 100}%`, background: i <= moment ? 'var(--color-lamp)' : '#4b6289' }} />)}
@@ -175,7 +228,7 @@ export default function CityTab({ city, stats, bar, save, file }) {
           <input type="range" className="block h-6 w-full cursor-pointer accent-lamp" min="0" max={Math.max(1, end)} value={moment} disabled={!end} aria-label="Moment in history" aria-valuetext={`${day(snap.date)}, step ${moment + 1} of ${end + 1}`}
             onChange={(e) => { setPlaying(false); setMoment(Number(e.target.value)); }} />
         </div>
-        <p className="flex min-w-0 gap-3"><b className="whitespace-nowrap font-semibold tabular-nums">{day(snap.date)}</b><span className="truncate text-soft">{links.error ?? (links.on && links.list?.length === 0 ? 'No links between files were found.' : snap.message)}</span></p>
+        <p className="col-start-2 flex min-w-0 gap-3"><b className="whitespace-nowrap font-semibold tabular-nums">{day(snap.date)}</b><span className="truncate text-soft">{links.error ?? (links.on && links.list?.length === 0 ? 'No links between files were found.' : snap.message)}</span></p>
       </section>
     </main>
   );

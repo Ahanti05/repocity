@@ -4,10 +4,11 @@ import { Color } from 'three';
 export const KIND_COLORS = {
   code: '#4cc3ff', page: '#a78bff', docs: '#f3e6bd', data: '#4fe0a0', test: '#ff86b0', media: '#6f86ff', other: '#9db0c9',
 };
-const FOG = '#151b3a';
+export const FOG = '#151b3a';
 
 const FOG_GLSL = `
-  vec3 fogged(vec3 c, float dist) { return mix(${vec(FOG)}, c, exp(-pow(dist * 0.0030, 2.0))); }
+  uniform vec3 uFog; uniform float uMist;
+  vec3 fogged(vec3 c, float dist) { return mix(uFog, c, exp(-pow(dist * (0.0030 + uMist), 2.0))); }
   float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }`;
 
 function vec(hex) {
@@ -18,7 +19,7 @@ function vec(hex) {
 export const BUILDING_VERT = `
   attribute vec4 aPlot; attribute vec3 aTint; attribute vec3 aMeta; attribute vec3 aLive; attribute float aShow;
   uniform float uPick;
-  varying vec2 vWall; varying vec3 vTint; varying vec3 vN; varying vec3 vLive; varying vec2 vTop, vSizeXZ; varying float vSeed, vDist, vPick, vH, vShow;
+  varying vec2 vWall; varying vec3 vTint; varying vec3 vN; varying vec3 vLive; varying vec2 vTop, vSizeXZ; varying float vSeed, vDist, vPick, vH, vShow, vId;
   void main() {
     float h = max(aLive.x, 0.0);
     vec3 p = vec3(position.x * aPlot.z + aPlot.x, position.y * h + aMeta.x, position.z * aPlot.w + aPlot.y);
@@ -26,15 +27,15 @@ export const BUILDING_VERT = `
     vWall = vec2(abs(normal.x) > 0.5 ? (position.z + 0.5) * aPlot.w : (position.x + 0.5) * aPlot.z, position.y * h);
     vTop = position.xz * aPlot.zw; vSizeXZ = aPlot.zw;
     vTint = aTint; vN = normal; vLive = aLive; vSeed = aMeta.y; vH = h;
-    vShow = aShow; vPick = step(abs(aMeta.z - uPick), 0.5);
+    vShow = aShow; vPick = step(abs(aMeta.z - uPick), 0.5); vId = aMeta.z;
     vec4 mv = modelViewMatrix * vec4(p, 1.0);
     vDist = -mv.z;
     gl_Position = projectionMatrix * mv;
   }`;
 
 export const BUILDING_FRAG = `
-  uniform float uTime;
-  varying vec2 vWall; varying vec3 vTint; varying vec3 vN; varying vec3 vLive; varying vec2 vTop, vSizeXZ; varying float vSeed, vDist, vPick, vH, vShow;
+  uniform float uTime, uHover;
+  varying vec2 vWall; varying vec3 vTint; varying vec3 vN; varying vec3 vLive; varying vec2 vTop, vSizeXZ; varying float vSeed, vDist, vPick, vH, vShow, vId;
   ${FOG_GLSL}
   void main() {
     vec3 hot = vec3(1.0, 0.30, 0.05);
@@ -61,6 +62,7 @@ export const BUILDING_FRAG = `
       col += hot * heat * heat * (0.12 + 0.55 * exp(-(vH - vWall.y) * 0.35) + 0.3 * exp(-vWall.y * 0.5));
     }
     col += (vTint * 0.8 + 0.12) * vLive.z * vLive.z * 0.38;
+    col += (vTint * 0.35 + 0.1) * step(abs(vId - uHover), 0.5);
     col = mix(vec3(0.008, 0.013, 0.028), col, 0.06 + 0.94 * vShow);
     col += vec3(0.7, 1.0, 0.95) * vPick * (0.35 + 0.2 * sin(uTime * 5.0));
     gl_FragColor = vec4(fogged(col, vDist), 1.0);
@@ -124,7 +126,7 @@ export const GROUND_FRAG = `
   }`;
 
 export const SKY_FRAG = `
-  uniform float uTime; varying vec3 vP;
+  uniform float uTime, uDawn, uFlash; varying vec3 vP;
   ${FOG_GLSL}
   float noise(vec2 p) {
     vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -143,6 +145,8 @@ export const SKY_FRAG = `
     float band = noise(vec2(d.x * 3.2 + uTime * 0.035, d.z * 3.2)) + 0.5 * noise(vec2(d.x * 8.0 - uTime * 0.06, d.z * 8.0));
     float ray = 0.6 + 0.4 * noise(vec2(ang * 34.0 + uTime * 0.25, 1.0));
     col += mix(vec3(0.02, 0.34, 0.27), vec3(0.10, 0.10, 0.42), smoothstep(0.2, 0.6, up)) * smoothstep(0.78, 1.15, band) * ray * smoothstep(0.06, 0.25, up) * smoothstep(0.9, 0.4, up) * 0.62;
+    vec3 dawn = mix(vec3(0.62, 0.27, 0.16), vec3(0.10, 0.14, 0.34), smoothstep(0.0, 0.42, up));
+    col = mix(col, dawn, uDawn * 0.85) + vec3(0.32, 0.38, 0.6) * uFlash;
     vec3 m = normalize(vec3(-0.62, 0.36, -0.70));
     float md = dot(d, m);
     float disc = smoothstep(0.99885, 0.99905, md);
@@ -158,7 +162,7 @@ export const SKY_FRAG = `
         col = (k == 0 ? ${vec('#111b38')} : ${vec('#0b1228')}) + vec3(0.85, 0.55, 0.26) * w * 0.4;
       }
     }
-    gl_FragColor = vec4(mix(col, ${vec(FOG)}, smoothstep(0.012, -0.02, up)), 1.0);
+    gl_FragColor = vec4(mix(col, uFog, smoothstep(0.012, -0.02, up)), 1.0);
   
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -212,6 +216,30 @@ export const LINK_FRAG = `
     if (vOn < 0.01) discard;
     float pulse = exp(-pow((fract(vT - uTime * 0.35 + vSeed) - 0.5) * 9.0, 2.0));
     gl_FragColor = vec4(mix(vec3(0.05, 0.55, 0.50), vec3(1.0, 0.45, 0.12), vT) * (0.35 + 1.8 * pulse) * vOn, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
+
+// Rain and snow live in a box that moves with the camera. Drops that leave one side come back on the other.
+export const WEATHER_VERT = `
+  attribute vec3 aDrop; uniform float uTime, uSnow, uSize; uniform vec3 uCam; varying float vA;
+  void main() {
+    vec3 area = vec3(150.0, 90.0, 150.0);
+    vec3 q = aDrop * area;
+    q.y -= uTime * mix(95.0, 9.0, uSnow) * (0.75 + 0.5 * fract(aDrop.x * 57.0));
+    q.x += uSnow * sin(uTime * 0.8 + aDrop.z * 40.0) * 2.5 - (1.0 - uSnow) * uTime * 8.0;
+    vec3 w = uCam + mod(q - uCam, area) - area * 0.5;
+    w.y += position.y * 2.6 * (1.0 - uSnow);
+    vA = step(0.0, w.y) * (0.35 + 0.65 * position.y);
+    vec4 mv = viewMatrix * vec4(w, 1.0);
+    gl_PointSize = clamp(uSize * 0.32 / -mv.z, 1.0, 9.0);
+    gl_Position = projectionMatrix * mv;
+  }`;
+export const WEATHER_FRAG = `
+  uniform float uSnow; varying float vA;
+  void main() {
+    float round = uSnow > 0.5 ? smoothstep(0.5, 0.1, length(gl_PointCoord - 0.5)) : 1.0;
+    gl_FragColor = vec4(mix(vec3(0.22, 0.32, 0.45) * 0.55, vec3(0.75, 0.82, 0.95), uSnow) * vA * round, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
   }`;

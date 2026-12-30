@@ -44,6 +44,20 @@ export function Progress({ part, text }) {
   );
 }
 
+/** A small building site that grows with the real progress. */
+export function Building({ part, text }) {
+  const p = part ?? 0;
+  return (
+    <div role="status" className="max-w-xl">
+      <div className={`site ${part == null ? 'site-wait' : ''}`} aria-hidden="true">
+        {Array.from({ length: 16 }, (_, i) => <i key={i} style={{ '--h': `${28 + ((i * 47) % 72)}%`, '--on': Math.min(1, Math.max(0, p * 18 - i)), animationDelay: `${i * 90}ms` }} />)}
+      </div>
+      <p className="mt-4 text-xl">{text}</p>
+      {part != null && <p className="text-soft tabular-nums">{Math.round(p * 100)}%</p>}
+    </div>
+  );
+}
+
 /** Runs an async job when `deps` change and ignores answers that arrive too late. */
 export function useJob(job, deps) {
   const [state, setState] = useState({ busy: true });
