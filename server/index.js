@@ -7,7 +7,7 @@ import { mongoStore } from './store.js';
 const config = readConfig();
 let store = null;
 if (config.mongoUri) {
-  try { store = await mongoStore(config.mongoUri); } catch (err) { console.warn('MongoDB is not reachable, so accounts are off:', err.message); }
+  try { store = await mongoStore(config.mongoUri, 'repocity'); } catch (err) { console.warn('MongoDB is not reachable, so accounts are off:', err.message); }
 }
 const dist = fileURLToPath(new URL('../client/dist', import.meta.url));
 const server = createApp({ config, store, staticDir: existsSync(dist) ? dist : null }).listen(config.port, () => {
